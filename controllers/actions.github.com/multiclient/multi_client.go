@@ -104,6 +104,9 @@ type ClientForOptions struct {
 	Namespace       string
 	RootCAs         *x509.CertPool
 	ProxyFunc       func(*http.Request) (*url.URL, error)
+	// ProxyIdentifier distinguishes proxy configurations in the client cache.
+	// It is only used as part of the hashed identifier.
+	ProxyIdentifier string
 }
 
 func (o *ClientForOptions) identifier() (string, error) {
@@ -116,7 +119,7 @@ func (o *ClientForOptions) identifier() (string, error) {
 	if o.Namespace == "" {
 		return "", fmt.Errorf("namespace is required to generate client identifier")
 	}
-	identifier := fmt.Sprintf("configURL:%q,namespace:%q,proxy:%t", o.GithubConfigURL, o.Namespace, o.ProxyFunc != nil)
+	identifier := fmt.Sprintf("configURL:%q,namespace:%q,proxy:%q", o.GithubConfigURL, o.Namespace, o.ProxyIdentifier)
 
 	if o.AppConfig.Token != "" {
 		identifier += fmt.Sprintf(",token:%q,", o.AppConfig.Token)
