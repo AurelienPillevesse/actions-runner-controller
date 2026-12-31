@@ -64,6 +64,41 @@ githubConfigSecret:
 ## calculated as a sum of minRunners and the number of jobs assigned to the scale set.
 # minRunners: 0
 
+## placeholder optionally deploys low-priority pause pods that reserve node capacity
+## (overprovisioning) so a burst of runner pods can schedule immediately by preempting
+## them, instead of waiting for the cluster autoscaler to add a node. Placeholder pods
+## are not runners: they run no job and hold no secrets. The reserved capacity is paid
+## for while idle, so size replicas to the burst you want to absorb.
+##
+## For preemption to work, placeholder.priorityClassName must reference an existing
+## PriorityClass with a lower value than the runner pods, and the runner pods must set
+## a higher one through template.spec.priorityClassName. This chart does not create
+## PriorityClass objects (they are cluster-scoped). Set placeholder.resources.requests
+## to the total requests of one runner pod, and use the same nodeSelector, tolerations
+## and affinity as the runner pods so the capacity is reserved on the right nodes.
+## Example:
+#
+# placeholder:
+#   enabled: true
+#   replicas: 2
+#   priorityClassName: runner-placeholder # existing PriorityClass, e.g. value: -10
+#   resources:
+#     requests:
+#       cpu: "2"
+#       memory: 4Gi
+# template:
+#   spec:
+#     priorityClassName: runner # existing PriorityClass, e.g. value: 100
+placeholder:
+  enabled: false
+  replicas: 1
+  priorityClassName: ""
+  image: registry.k8s.io/pause:3.10
+  resources: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
 # runnerGroup: "default"
 
 ## name of the runner scale set to create.  Defaults to the helm release name

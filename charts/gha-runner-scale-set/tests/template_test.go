@@ -17,6 +17,7 @@ import (
 	"github.com/gruntwork-io/terratest/modules/random"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/utils/ptr"
@@ -3660,4 +3661,57 @@ func TestTemplateRenderedAutoScalingRunnerSet_MetadataPrefixSegmentLengthBoundar
 			assert.Equal(t, "yes", autoscalingRunnerSet.Spec.Template.Labels[key])
 		})
 	}
+}
+
+func TestTemplateRenderedPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	helmChartPath, err := filepath.Abs("../../gha-runner-scale-set")
+	require.NoError(t, err)
+
+	releaseName := "test-runners"
+	namespaceName := "test-" + strings.ToLower(random.UniqueID())
+
+	options := &helm.Options{
+		Logger: logger.Discard,
+		SetValues: map[string]string{
+			"githubConfigUrl":                    "https://github.com/actions",
+			"githubConfigSecret.github_token":    "gh_token12345",
+			"controllerServiceAccount.name":      "arc",
+			"controllerServiceAccount.namespace": "arc-system",
+		},
+		KubectlOptions: k8s.NewKubectlOptions("", "", namespaceName),
+	}
+
+	// Disabled by default: no placeholder deployment is rendered.
+	output := helm.RenderTemplateContext(t, t.Context(), options, helmChartPath, releaseName, []string{})
+	assert.NotContains(t, output, "kind: Deployment")
+
+	options.SetValues["placeholder.enabled"] = "true"
+	options.SetValues["placeholder.replicas"] = "2"
+	options.SetValues["placeholder.priorityClassName"] = "runner-placeholder"
+	options.SetJSONValues = map[string]string{
+		"placeholder.resources":    `{"requests":{"cpu":"2","memory":"4Gi"}}`,
+		"placeholder.nodeSelector": `{"pool":"runners"}`,
+	}
+
+	output = helm.RenderTemplateContext(t, t.Context(), options, helmChartPath, releaseName, []string{"templates/placeholder.yaml"})
+
+	var deployment appsv1.Deployment
+	helm.UnmarshalK8SYaml(t, output, &deployment)
+
+	assert.Equal(t, namespaceName, deployment.Namespace)
+	require.NotNil(t, deployment.Spec.Replicas)
+	assert.Equal(t, int32(2), *deployment.Spec.Replicas)
+	assert.Equal(t, "placeholder", deployment.Spec.Selector.MatchLabels["app.kubernetes.io/component"])
+	assert.Equal(t, deployment.Spec.Selector.MatchLabels["app.kubernetes.io/component"], deployment.Spec.Template.Labels["app.kubernetes.io/component"])
+	assert.Equal(t, "runner-placeholder", deployment.Spec.Template.Spec.PriorityClassName)
+	assert.Equal(t, map[string]string{"pool": "runners"}, deployment.Spec.Template.Spec.NodeSelector)
+	require.NotNil(t, deployment.Spec.Template.Spec.AutomountServiceAccountToken)
+	assert.False(t, *deployment.Spec.Template.Spec.AutomountServiceAccountToken)
+	require.Len(t, deployment.Spec.Template.Spec.Containers, 1)
+	container := deployment.Spec.Template.Spec.Containers[0]
+	assert.Equal(t, "registry.k8s.io/pause:3.10", container.Image)
+	assert.Equal(t, "2", container.Resources.Requests.Cpu().String())
+	assert.Equal(t, "4Gi", container.Resources.Requests.Memory().String())
 }
